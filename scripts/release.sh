@@ -29,13 +29,18 @@ fi
 
 git submodule update --init --recursive
 
-if ! git rev-parse "$tag" >/dev/null 2>&1; then
+if git rev-parse "$tag" >/dev/null 2>&1; then
+    if [[ "$(git rev-parse "$tag^{commit}")" != "$(git rev-parse HEAD)" ]]; then
+        echo "Tag $tag exists but does not point at HEAD. Aborting." >&2
+        exit 1
+    fi
+elif [[ -z "${DRY_RUN:-}" ]]; then
     git tag "$tag"
 fi
 
 {
     echo "head=$(git rev-parse HEAD)"
-    echo "describe=$(git describe --always --dirty --abbrev=12)"
+    echo "describe=$(git describe --always --dirty --tags --abbrev=12)"
 } > "$root/.sk_git"
 
 

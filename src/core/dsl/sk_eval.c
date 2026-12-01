@@ -1388,7 +1388,8 @@ static void load_builtin_vars(struct sk_eval_result *result)
     if (g_sk_ctx.uses_git_head)
     {
         char *head_argv[]     = {"git", "rev-parse", "--verify", "--quiet", "HEAD", nullptr};
-        char *describe_argv[] = {"git", "describe", "--always", "--dirty", "--abbrev=12", nullptr};
+        char *describe_argv[] = {
+            "git", "describe", "--always", "--dirty", "--tags", "--abbrev=12", nullptr};
 
         char *git_head     = git_query(head_argv);
         char *git_describe = git_query(describe_argv);
