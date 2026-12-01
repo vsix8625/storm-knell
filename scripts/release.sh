@@ -29,7 +29,15 @@ fi
 
 git submodule update --init --recursive
 
-git rev-parse HEAD > "$root/.sk_git_head"
+if ! git rev-parse "$tag" >/dev/null 2>&1; then
+    git tag "$tag"
+fi
+
+{
+    echo "head=$(git rev-parse HEAD)"
+    echo "describe=$(git describe --always --dirty --abbrev=12)"
+} > "$root/.sk_git"
+
 
 {
 git ls-files -z --recurse-submodules \
@@ -38,12 +46,12 @@ git ls-files -z --recurse-submodules \
         -e '^(\.gitignore|\.gitmodules|README\.md)$' \
         -e '^scripts/release\.sh$' \
         -e '^external/vx/compile_commands\.json$' 
-	printf '.sk_git_head\0'
+	printf '.sk_git\0'
 }  | tar --null -T - \
           --transform="s,^,${NAME}-${ver}/," \
           -czf "$out/$tarball"
 
-rm -f "$root/.sk_git_head"
+rm -f "$root/.sk_git"
 
 if [[ -n "${DRY_RUN:-}" ]]; then
     tar tzf "$out/$tarball"
@@ -51,11 +59,7 @@ if [[ -n "${DRY_RUN:-}" ]]; then
     exit 0
 fi
 
-if ! git rev-parse "$tag" >/dev/null 2>&1; then
-    git tag "$tag"
-fi
 git push origin "$tag"
-
 
 gh release create "$tag" "$out/$tarball" --repo "$GH_REPO" --title "$tag" --notes "Release $ver"
 

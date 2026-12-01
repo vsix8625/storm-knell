@@ -1025,7 +1025,9 @@ vx_status sk_top_level_eval(struct sk_parser *p, struct sk_eval_result *result)
 
     vx_sv stormfile = g_sk_ctx.stormfile;
 
-    bool uses_git_head     = strstr(stormfile.data, "__git_head__") != nullptr;
+    bool uses_git_head = (strstr(stormfile.data, "__git_head__") != nullptr ||
+                          strstr(stormfile.data, "__git_describe__") != nullptr);
+
     g_sk_ctx.uses_git_head = uses_git_head;
 
     u32 node = p->nodes->data_a[1];  // program first child
@@ -1306,94 +1308,104 @@ static const char *eval_lookup_var(struct sk_eval_result *result, const char *ke
     return nullptr;
 }
 
+static char *quote_dup_(const char *val)
+{
+    if (val[0] == CHAR_NULTERM) return nullptr;
+
+    char *out = mem_arena_alloc(g_sk_arena, VX_BUF_SIZE_256);
+    if (out != nullptr) snprintf(out, VX_BUF_SIZE_256, "\"%s\"", val);
+    return out;
+}
+
+static void git_file_read(char **git_head, char **git_describe)
+{
+    if (!vx_isfile(".sk_git")) return;
+
+    vx_sv sv = vx_fs_read(".sk_git", sk_arena_alloc, g_sk_arena);
+    if (sv.data == nullptr || sv.data[0] == CHAR_NULTERM) return;
+
+    static const char head_key[]     = "head=";
+    static const char describe_key[] = "describe=";
+
+    const char *line = sv.data;
+
+    while (*line != CHAR_NULTERM)
+    {
+        size_t len = strcspn(line, "\r\n");
+
+        char   tmp[VX_BUF_SIZE_128] = {0};
+        size_t n                    = len < sizeof(tmp) - 1 ? len : sizeof(tmp) - 1;
+        memcpy(tmp, line, n);
+
+        if (strncmp(tmp, head_key, sizeof(head_key) - 1) == 0)
+        {
+            if (*git_head == nullptr) *git_head = quote_dup_(tmp + sizeof(head_key) - 1);
+        }
+        else if (strncmp(tmp, describe_key, sizeof(describe_key) - 1) == 0)
+        {
+            if (*git_describe == nullptr)
+                *git_describe = quote_dup_(tmp + sizeof(describe_key) - 1);
+        }
+
+        line += len;
+        line += strspn(line, "\r\n");
+    }
+}
+
+static char *git_query(char *const *argv)
+{
+    struct vx_process  proc = {0};
+    struct vx_proc_cfg cfg  = {.flags = VX_PROCESS_FLAGS_CAPTURE};
+
+    char    buf[VX_BUF_SIZE_128] = {0};
+    vx_sbuf proc_sbuf            = {.data = buf, .size = sizeof(buf), .offset = 0};
+
+    vx_status status = vx_process_spawn(&proc, argv[0], (char **) argv, &cfg);
+    if (status != VX_OK)
+    {
+        vx_dbglog("vx_process_spawn(%s) failed", argv[0]);
+        return nullptr;
+    }
+
+    vx_process_consume_output(&proc, &proc_sbuf);
+    vx_process_wait(&proc);
+
+    if (proc.exit_code != 0)
+    {
+        vx_dbglog("git %s failed (exit %d)", argv[1], proc.exit_code);
+        return nullptr;
+    }
+
+    buf[strcspn(buf, "\r\n")] = CHAR_NULTERM; /* trim newline */
+
+    return quote_dup_(buf);
+}
+
 static void load_builtin_vars(struct sk_eval_result *result)
 {
-    if (result == nullptr)
-    {
-        return;
-    }
+    if (result == nullptr) return;
 
     if (g_sk_ctx.uses_git_head)
     {
-        struct vx_process  proc = {0};
-        struct vx_proc_cfg cfg  = {.flags = VX_PROCESS_FLAGS_CAPTURE};
+        char *head_argv[]     = {"git", "rev-parse", "--verify", "--quiet", "HEAD", nullptr};
+        char *describe_argv[] = {"git", "describe", "--always", "--dirty", "--abbrev=12", nullptr};
 
-        char    buf[VX_BUF_SIZE_128] = {0};
-        vx_sbuf proc_sbuf            = {.data = buf, .size = sizeof(buf), .offset = 0};
+        char *git_head     = git_query(head_argv);
+        char *git_describe = git_query(describe_argv);
 
-        char *git_head   = nullptr;
-        bool  git_failed = false;
+        bool git_failed = (git_head == nullptr || git_describe == nullptr);
+        if (git_failed) git_file_read(&git_head, &git_describe);
 
-        u32   idx                  = 0;
-        char *argv[VX_BUF_SIZE_16] = {0};
+        sk_eval_set_builtin(result, "__git_head__", git_head ? git_head : "\"unknown\"");
+        sk_eval_set_builtin(
+            result, "__git_describe__", git_describe ? git_describe : "\"unknown\"");
 
-        argv[0]     = "git";
-        argv[++idx] = "rev-parse";
-        argv[++idx] = "--verify";
-        argv[++idx] = "--quiet";
-        argv[++idx] = "HEAD";
-        argv[++idx] = nullptr;
+        vx_dbglog(
+            "Git-head%s: %s", git_failed ? " (fallback)" : "", git_head ? git_head : "unknown");
+        vx_dbglog("Git-describe: %s", git_describe ? git_describe : "unknown");
 
-        sk_eval_set_builtin(result, "__git_head__", "\"unknown\"");
-
-        vx_status status = vx_process_spawn(&proc, argv[0], argv, &cfg);
-
-        if (status == VX_OK)
-        {
-            vx_process_consume_output(&proc, &proc_sbuf);
-            vx_process_wait(&proc);
-
-            if (proc.exit_code == 0)
-            {
-                buf[strcspn(buf, "\r\n")] = CHAR_NULTERM;  // trim new-line
-                if (buf[0] != CHAR_NULTERM)
-                {
-                    git_head = mem_arena_alloc(g_sk_arena, VX_BUF_SIZE_256);
-                    snprintf(git_head, VX_BUF_SIZE_256, "\"%s\"", buf);
-                }
-            }
-            else
-            {
-                vx_dbglog("git rev-parse HEAD failed (exit %d)", proc.exit_code);
-            }
-        }
-        else
-        {
-            vx_dbglog("vx_process_spawn(git) failed");
-        }
-
-        if (git_head == nullptr)
-        {
-            git_failed = true;
-
-            if (vx_isfile(".sh_git_head"))
-            {
-                vx_sv sv = vx_fs_read(".sk_git_head", sk_arena_alloc, g_sk_arena);
-
-                if (sv.data != nullptr && sv.data[0] != CHAR_NULTERM)
-                {
-                    char tmp[VX_BUF_SIZE_128] = {0};
-                    snprintf(tmp, sizeof(tmp), "%s", sv.data);
-                    tmp[strcspn(tmp, "\r\n")] = CHAR_NULTERM;
-
-                    if (tmp[0] != CHAR_NULTERM)
-                    {
-                        git_head = mem_arena_alloc(g_sk_arena, VX_BUF_SIZE_256);
-                        snprintf(git_head, VX_BUF_SIZE_256, "\"%s\"", tmp);
-                    }
-                }
-            }
-        }
-
-        if (git_head != nullptr)
-        {
-            sk_eval_set_builtin(result, "__git_head__", git_head);
-            vx_dbglog("Git-head%s: %s", git_failed ? " (from .sk_git_head)" : "", git_head);
-        }
-        else
-        {
-            vx_warn("__git_head__: no git repo and no .sk_git_head, using \"unknown\"");
-        }
+        if (git_head == nullptr || git_describe == nullptr)
+            vx_warn("git info incomplete: no repo and no .sk_git, using \"unknown\"");
     }  // end of uses_git_head
 
     char *maj_buf = mem_arena_alloc(g_sk_arena, VX_BUF_SIZE_16);
