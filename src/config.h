@@ -9,3 +9,6 @@
 #ifndef SK_GIT_HEAD
 #define SK_GIT_HEAD "unknown"
 #endif
+#ifndef SK_GIT_DESCRIBE
+#define SK_GIT_DESCRIBE "unknown"
+#endif

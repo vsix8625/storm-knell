@@ -45,6 +45,10 @@ codegen src/config.h
     literal: "#ifndef SK_GIT_HEAD"
     literal: '#define SK_GIT_HEAD "unknown"'
     literal: "#endif"
+    literal: "#ifndef SK_GIT_DESCRIBE"
+    literal: '#define SK_GIT_DESCRIBE "unknown"'
+    literal: "#endif"
+
 }
 
 codegen src/sk_git.h
