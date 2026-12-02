@@ -424,9 +424,9 @@ static u32 parse_codegen(struct sk_parser *p)
     u32 tok_idx = advance(p);
     u32 node    = emit(SK_NODE_CODEGEN, tok_idx);
 
-    if (!expect(p, SK_TOKEN_PATH))
+    if (!expect(p, SK_TOKEN_PATH) && !expect(p, SK_TOKEN_IDENT))
     {
-        syntax_error(p, "Expected SK_TOKEN_PATH");
+        syntax_error(p, "Expected SK_TOKEN_PATH or SK_TOKEN_IDENT");
         return SK_NODE_INVALID;
     }
 
