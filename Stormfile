@@ -28,7 +28,7 @@ if(__os__ == "linux")
 
 major: 0
 minor: 18
-patch: 5
+patch: 6
 
 codegen src/config.h
 {
@@ -51,6 +51,7 @@ codegen src/sk_git.h
 {
     literal: "#pragma once"
     define: SK_GIT_HEAD __git_head__
+    define: SK_GIT_DESCRIBE __git_describe__
 }
 
 target sk

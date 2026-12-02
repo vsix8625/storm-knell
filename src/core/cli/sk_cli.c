@@ -371,7 +371,7 @@ static vx_status cli_execute(struct sk_ctx *ctx)
 
     if (ctx->active_opt & SK_OPT_VERSION)
     {
-        vx_printf("storm-knell: v%s (git: %s)\n", SK_VERSION_STRING, SK_GIT_HEAD);
+        vx_printf("storm-knell: v%s (git: %s)\n", SK_VERSION_STRING, SK_GIT_DESCRIBE);
 
         sk_shutdown();
         exit(VX_EXIT_SUCCESS);
