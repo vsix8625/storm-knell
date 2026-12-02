@@ -1,6 +1,6 @@
 # Maintainer: vsix8625 <panagiotis.panteli.dev@gmail.com>
 pkgname="storm-knell"
-pkgver=0.18.5
+pkgver=0.18.6
 pkgrel=1
 
 pkgdesc="A C/C++ build and project automation tool"
@@ -16,11 +16,12 @@ changelog=
 source=("https://github.com/vsix8625/storm-knell/releases/download/v${pkgver}/storm-knell-${pkgver}.tar.gz")
 noextract=()
 
-sha256sums=('bac23a52063fe7451001cc126b33075e018db852ddea2cc7f7a686473ec3fcae')
+sha256sums=('7b834d85a86f8571678c5cf3fc88b50df38a20ede8b472c33c0bb1195c1dce89')
 
 validpgpkeys=()
 
 build() {
+        export GIT_CEILING_DIRECTORIES="$srcdir"
 	cd "$pkgname-$pkgver"
 	bash scripts/build_linux.sh
 }
